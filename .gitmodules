@@ -1,0 +1,3 @@
+[submodule "line-designer-boards"]
+	path = line-designer-boards
+	url = https://github.com/Ranjithk11/LineDesign.git
