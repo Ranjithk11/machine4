@@ -44,7 +44,7 @@ import {
 } from "@/utils/webhook";
 import PostDispenseCrossSell from "@/components/kiosk/PostDispenseCrossSell";
 import DispenseSupportChat from "@/components/kiosk/DispenseSupportChat";
-import { clearKioskJourney, toJourneyWebhook } from "@/lib/kiosk-journey";
+import { clearKioskJourney, getJourney, toJourneyWebhook } from "@/lib/kiosk-journey";
 
 /** STM32 / network hang: fail with dispense_error instead of staying silent. */
 const DISPENSE_TIMEOUT_HARD_CAP_MS = 15 * 60_000; // 15 min absolute max
@@ -392,17 +392,31 @@ export default function FeedbackPage() {
   );
 
   const webhookUser = useMemo(
-    () => ({
-      userId: webhookUserId,
-      name: getWalkInDisplayName(session, mergedMachine),
-      email: (session?.user as any)?.email || "",
-      phone:
-        (session?.user as any)?.mobileNumber ||
-        (session?.user as any)?.phoneNumber ||
-        (session?.user as any)?.phone ||
-        "",
-    }),
-    [session, mergedMachine, webhookUserId]
+    () => {
+      const liveProfile = getJourney()?.profile;
+      const journey = checkoutSummary?.journey;
+      return {
+        userId: webhookUserId,
+        name: getWalkInDisplayName(
+          session,
+          mergedMachine,
+          journey?.customer_name || liveProfile?.name
+        ),
+        email:
+          (session?.user as any)?.email ||
+          journey?.customer_email ||
+          liveProfile?.email ||
+          "",
+        phone:
+          (session?.user as any)?.mobileNumber ||
+          (session?.user as any)?.phoneNumber ||
+          (session?.user as any)?.phone ||
+          journey?.customer_phone ||
+          liveProfile?.phone ||
+          "",
+      };
+    },
+    [session, mergedMachine, webhookUserId, checkoutSummary?.journey]
   );
 
   const spinWheelWebhookData = useMemo(
@@ -819,7 +833,7 @@ export default function FeedbackPage() {
         state: process.env.NEXT_PUBLIC_STATE,
         placeOfSupply: process.env.NEXT_PUBLIC_STATE,
         buyerName:
-          (session?.user as any)?.name ||
+          webhookUser.name ||
           `Walk-in Customer – ${machineInfo?.machineName || "Vending Machine"}`,
         buyerEmail,
         buyerPhone:
@@ -840,7 +854,7 @@ export default function FeedbackPage() {
           : undefined,
       });
     },
-    [checkoutSummary, checkoutItems, session, machineInfo, dispenseSuccessCommand, invoiceNo]
+    [checkoutSummary, checkoutItems, session, machineInfo, dispenseSuccessCommand, invoiceNo, webhookUser.name]
   );
 
   const invoiceData = useMemo(() => buildInvoicePayload(), [buildInvoicePayload]);
@@ -900,7 +914,7 @@ export default function FeedbackPage() {
 
       invoiceWithUser.buyerEmail = nextEmail;
       invoiceWithUser.buyerName =
-        (session?.user as any)?.name ||
+        webhookUser.name ||
         invoiceWithUser.buyerName ||
         `Walk-in Customer – ${machineInfo?.machineName || "Vending Machine"}`;
       invoiceWithUser.buyerPhone =

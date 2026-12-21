@@ -60,14 +60,35 @@ export function getWebhookUserId(
   );
 }
 
+/** True for blank, "undefined", or the generated Walk-in label — not a person's name. */
+export function isPlaceholderCustomerName(value: unknown): boolean {
+  const name = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (!name) return true;
+  if (/^undefined(\s+undefined)?$/i.test(name)) return true;
+  if (/^walk-in\b/i.test(name)) return true;
+  return false;
+}
+
+export function pickCustomerName(...candidates: unknown[]): string {
+  for (const candidate of candidates) {
+    const name = String(candidate ?? "").replace(/\s+/g, " ").trim();
+    if (!isPlaceholderCustomerName(name)) return name;
+  }
+  return "";
+}
+
 export function getWalkInDisplayName(
   session: { user?: Record<string, unknown> } | null | undefined,
-  machine: MachineContext
+  machine: MachineContext,
+  profileName?: string
 ): string {
-  const sessionName = session?.user?.name;
-  if (typeof sessionName === "string" && sessionName.trim()) {
-    return sessionName.trim();
-  }
+  const user = session?.user;
+  const fromParts = [user?.firstName, user?.lastName]
+    .map((part) => String(part ?? "").trim())
+    .filter((part) => part && part.toLowerCase() !== "undefined")
+    .join(" ");
+  const realName = pickCustomerName(profileName, fromParts, user?.name);
+  if (realName) return realName;
 
   const label = machine.machineName || machine.machineLocation || "Vending Machine";
   return `Walk-in – ${label}`;

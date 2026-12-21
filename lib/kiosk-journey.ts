@@ -38,6 +38,9 @@ export type KioskJourneyWebhook = {
   bundle_id: string;
   offer: string;
   offer_claimed: boolean;
+  customer_name: string;
+  customer_email: string;
+  customer_phone: string;
 };
 
 function newId(prefix: string): string {
@@ -209,6 +212,9 @@ export function toJourneyWebhook(
     bundle_id: j.bundleId || "",
     offer: j.offerClaimed ? `scan_bridge_${j.offerPercent}` : "",
     offer_claimed: Boolean(j.offerClaimed),
+    customer_name: String(j.profile?.name || "").trim(),
+    customer_email: String(j.profile?.email || "").trim(),
+    customer_phone: String(j.profile?.phone || "").trim(),
   };
 }
 

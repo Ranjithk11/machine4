@@ -4,7 +4,8 @@
 // The endpoint can be overridden via NEXT_PUBLIC_SCAN_COMPLETED_WEBHOOK_URL.
 
 import type { SpinWheelWebhookPayload } from "@/lib/spin-wheel/webhook";
-import { toJourneyWebhook, type KioskJourneyWebhook } from "@/lib/kiosk-journey";
+import { getJourney, toJourneyWebhook, type KioskJourneyWebhook } from "@/lib/kiosk-journey";
+import { pickCustomerName } from "@/lib/machineContext";
 
 const DEFAULT_SCAN_COMPLETED_WEBHOOK_URL =
   "https://hook.eu1.make.com/2jsb7s7vin1sohcbdc0ttfv31p9mofhu";
@@ -586,6 +587,13 @@ export async function sendPaymentWebhook(
       .join("|");
 
     const journeyFields = withJourneyFields(payload.journey);
+    const liveProfile = getJourney()?.profile;
+    const customerName =
+      pickCustomerName(
+        payload.journey?.customer_name,
+        liveProfile?.name,
+        payload.user?.name
+      ) || payload.user?.name || "";
     const slot =
       payload.selectedSlots?.[0] ??
       payload.products?.[0]?.slotId ??
@@ -611,9 +619,9 @@ export async function sendPaymentWebhook(
       journey: journeyFields.journey,
       user: {
         user_id: payload.user?.userId || "",
-        name: payload.user?.name || "",
-        email: payload.user?.email || "",
-        phone: payload.user?.phone || "",
+        name: customerName,
+        email: payload.user?.email || payload.journey?.customer_email || liveProfile?.email || "",
+        phone: payload.user?.phone || payload.journey?.customer_phone || liveProfile?.phone || "",
       },
       products: (payload.products || []).map((p) => ({
         id: p.id || "",

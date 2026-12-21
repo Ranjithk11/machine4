@@ -16,6 +16,7 @@ import DirectToScanBridge from "@/components/kiosk/DirectToScanBridge";
 import {
   findProductInMap,
   indexProductsById,
+  isDrReddysProduct,
   mergeProductsIntoMap,
   productIdsMatch,
 } from "@/lib/product-slot-utils";
@@ -251,7 +252,7 @@ export default function SlotsPage() {
     };
   }, []);
 
-  // Backfill discount_value once when slots + catalog are both available.
+  // Refresh every slot discount from the catalog fetch on each visit.
   useEffect(() => {
     if (discountBackfillStarted.current) return;
     if (Object.keys(productsMap).length === 0 || Object.keys(slotsData).length === 0) return;
@@ -261,29 +262,32 @@ export default function SlotsPage() {
 
     Object.values(slotsData).forEach((slot) => {
       if (!slot.product_id) return;
-      // Only update if discount_value is missing or 0
-      if (slot.discount_value !== undefined && slot.discount_value !== null && slot.discount_value !== 0) return;
 
       const product = findProductInMap(productsMap, slot.product_id);
+      if (!product && !isDrReddysProduct({ name: slot.product_name })) return;
 
-      const discountVal = Number((product as any)?.discount?.value) || 0;
-      if (discountVal > 0) {
-        updates[slot.slot_id] = discountVal;
-        fetch("/api/admin/slots", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            slot_id: slot.slot_id,
-            product_id: slot.product_id,
-            quantity: slot.quantity,
-            product_name: slot.product_name,
-            category: slot.category,
-            retail_price: slot.retail_price,
-            image_url: slot.image_url,
-            discount_value: discountVal,
-          }),
-        }).catch(() => {});
-      }
+      const discountVal =
+        isDrReddysProduct(product) || isDrReddysProduct({ name: slot.product_name })
+          ? 0
+          : Number((product as any)?.discount?.value) || 0;
+      const current = Number(slot.discount_value) || 0;
+      if (current === discountVal) return;
+
+      updates[slot.slot_id] = discountVal;
+      fetch("/api/admin/slots", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slot_id: slot.slot_id,
+          product_id: slot.product_id,
+          quantity: slot.quantity,
+          product_name: slot.product_name,
+          category: slot.category,
+          retail_price: slot.retail_price,
+          image_url: slot.image_url,
+          discount_value: discountVal,
+        }),
+      }).catch(() => {});
     });
 
     // Batch update local state once
@@ -348,7 +352,14 @@ export default function SlotsPage() {
     const imageUrl = slot.image_url || getProductImageUrl(product);
     const retailPrice = slot.retail_price ?? product?.retail_price ?? 0;
     
-    const productDiscount = Number(slot.discount_value) || Number(product?.discount?.value) || 0;
+    const ignoreDiscount =
+      isDrReddysProduct(product) || isDrReddysProduct({ name: slot.product_name });
+    const catalogDiscount = Number(product?.discount?.value) || 0;
+    const productDiscount = ignoreDiscount
+      ? 0
+      : product
+        ? catalogDiscount
+        : Number(slot.discount_value) || 0;
     
     // Calculate discounted price for cart display
     const finalPrice = productDiscount > 0

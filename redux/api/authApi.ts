@@ -67,12 +67,27 @@ export const saveUser = async (payload: UserLoginPayload) => {
 
 export const updateToken = (token: JWT, user: User) => {
   if (token) {
-    token.id = user.id;
-    token.name = user?.firstName + " " + user?.lastName;
+    if (user?.id) token.id = user.id;
+    const incomingFirst = String(user?.firstName ?? "").trim();
+    const incomingLast = String(user?.lastName ?? "").trim();
+    const combined = [incomingFirst, incomingLast]
+      .filter((part) => part && part.toLowerCase() !== "undefined")
+      .join(" ");
+    const picked = [combined, user?.name]
+      .map((part) => String(part ?? "").replace(/\s+/g, " ").trim())
+      .find((part) => part && !/^undefined(\s+undefined)?$/i.test(part) && !/^walk-in\b/i.test(part));
+    // Selfie/session updates often omit the name. Keep the name captured at registration.
+    if (picked) {
+      token.name = picked;
+      token.firstName =
+        incomingFirst && incomingFirst.toLowerCase() !== "undefined"
+          ? incomingFirst
+          : picked.split(" ")[0];
+      token.lastName =
+        incomingLast && incomingLast.toLowerCase() !== "undefined" ? incomingLast : "";
+    }
     token.email = user?.email;
     token.mobileNumber = user?.mobileNumber;
-    token.firstName = user?.firstName;
-    token.lastName = user?.lastName;
     token.isEmailVerified = user?.isEmailVerified;
     token.isProfileCompleted = user?.isProfileCompleted;
     token.dateOfBirth = user?.dateOfBirth;
@@ -89,9 +104,19 @@ export const updateToken = (token: JWT, user: User) => {
 export const updateSession = (session: Session, token: JWT) => {
   if (token) {
     session.user.id = token?.id as string;
-    session.user.name = token?.firstName + " " + token?.lastName;
-    session.user.firstName = token?.firstName as string;
-    session.user.lastName = token?.lastName as string;
+    const first = String(token?.firstName ?? "").trim();
+    const last = String(token?.lastName ?? "").trim();
+    const combined = [first, last]
+      .filter((part) => part && part.toLowerCase() !== "undefined")
+      .join(" ");
+    const tokenName = String(token?.name ?? "").replace(/\s+/g, " ").trim();
+    const displayName =
+      [combined, tokenName].find(
+        (part) => part && !/^undefined(\s+undefined)?$/i.test(part) && !/^walk-in\b/i.test(part)
+      ) || "";
+    session.user.name = displayName;
+    session.user.firstName = first && first.toLowerCase() !== "undefined" ? first : displayName;
+    session.user.lastName = last && last.toLowerCase() !== "undefined" ? last : "";
     session.user.mobileNumber = token?.mobileNumber as string;
     session.user.email = token?.email as string;
     session.user.gender = token?.gender as string;

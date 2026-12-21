@@ -20,6 +20,7 @@ import {
   normalizeProductId,
   productIdKeys,
   getSlotRetailPriceForProduct,
+  isDrReddysProduct,
 } from "@/lib/product-slot-utils";
 
 export default function AdminDashboardPage() {
@@ -524,6 +525,13 @@ export default function AdminDashboardPage() {
           browseProduct.discount.value ||
           browseProduct.discount.percentage ||
           browseProduct.discount;
+      }
+      if (
+        isDrReddysProduct(browseProduct) ||
+        isDrReddysProduct(product) ||
+        isDrReddysProduct({ name: productName })
+      ) {
+        discountValue = 0;
       }
 
       await assignProduct({

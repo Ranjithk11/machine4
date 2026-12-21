@@ -4,9 +4,8 @@ import {
   getSlotDiscountMap,
   getSlotInfoForProduct,
   getSlotRetailPriceForProduct,
-  getProductBrandId,
-  getProductBrandName,
   indexProductsById,
+  isDrReddysProduct,
   mergeCatalogWithSlotProducts,
   normalizeProductDiscount,
   normalizeProductId,
@@ -590,17 +589,6 @@ function shuffleWithRng<T>(items: T[], rand: () => number): T[] {
     arr[j] = tmp;
   }
   return arr;
-}
-
-const DR_REDDYS_BRAND_ID = "brands/78001084";
-
-function isDrReddysProduct(product: any): boolean {
-  const brandId = String(getProductBrandId(product) || "");
-  if (brandId === DR_REDDYS_BRAND_ID || brandId.endsWith("78001084")) return true;
-  const brandName = normalizeText(getProductBrandName(product)).replace(/'/g, "");
-  if (brandName.includes("dr reddy") || brandName.includes("drreddy")) return true;
-  const name = normalizeText(product?.name).replace(/'/g, "");
-  return name.includes("dr reddy") || name.includes("drreddy");
 }
 
 function listInStockDrReddys(

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { fetchLeafwater } from "@/lib/leafwater-fetch";
+import { isDrReddysProduct } from "@/lib/product-slot-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -99,11 +100,28 @@ export async function POST() {
         continue;
       }
 
+      const drReddys =
+        isDrReddysProduct(product) || isDrReddysProduct({ name: slot.product_name });
       const discount = product?.discount;
-      const discountValue =
-        discount?.value || discount?.percentage || discount;
+      const discountValue = drReddys
+        ? 0
+        : discount?.value || discount?.percentage || discount;
 
-      if (discountValue && Number(discountValue) > 0) {
+      if (drReddys && Number(slot.discount_value) > 0) {
+        sqliteDb.assignProductToSlot(
+          slot.slot_id,
+          slot.product_id,
+          slot.quantity || 0,
+          {
+            name: slot.product_name,
+            category: slot.category,
+            retail_price: slot.retail_price,
+            image_url: slot.image_url,
+            discount_value: 0,
+          }
+        );
+        updated++;
+      } else if (discountValue && Number(discountValue) > 0) {
         sqliteDb.assignProductToSlot(
           slot.slot_id,
           slot.product_id,

@@ -4,6 +4,7 @@ import {
   maybeDailyFullSync,
   maybeMorningInventorySync,
 } from "@/lib/slot-webhook";
+import { isDrReddysProduct } from "@/lib/product-slot-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -107,6 +108,10 @@ async function fetchProductDiscount(productId: string, productName: string): Pro
     }
 
     console.log(`[fetchProductDiscount] Found product:`, product.name, product._id || product.id);
+    if (isDrReddysProduct(product) || isDrReddysProduct({ name: productName })) {
+      console.log(`[fetchProductDiscount] Ignoring discount for Dr. Reddy's product`);
+      return 0;
+    }
     const discount = product?.discount;
     const discountValue = discount?.value || discount?.percentage || discount;
 
@@ -171,17 +176,23 @@ export async function POST(request: NextRequest) {
 
     console.log(`[POST /api/admin/slots] Initial discount_value: ${discount_value}, finalDiscountValue: ${finalDiscountValue}`);
 
-    if (finalDiscountValue === undefined && product_id && product_name) {
-      console.log(`[POST /api/admin/slots] Auto-fetching discount for product: ${product_name} (${product_id})`);
+    if (isDrReddysProduct({ name: product_name })) {
+      finalDiscountValue = 0;
+      console.log(`[POST /api/admin/slots] Ignoring discount for Dr. Reddy's product: ${product_name}`);
+    } else if (product_id && product_name) {
+      console.log(`[POST /api/admin/slots] Fetching discount for product: ${product_name} (${product_id})`);
       const apiDiscount = await fetchProductDiscount(String(product_id), String(product_name));
-      if (apiDiscount && apiDiscount > 0) {
+      if (apiDiscount === 0) {
+        finalDiscountValue = 0;
+        console.log(`[POST /api/admin/slots] Ignoring discount for Dr. Reddy's product: ${product_name}`);
+      } else if (apiDiscount && apiDiscount > 0) {
         finalDiscountValue = apiDiscount;
         console.log(`[POST /api/admin/slots] Found discount ${apiDiscount}% for ${product_name}`);
-      } else {
+      } else if (finalDiscountValue === undefined) {
         console.log(`[POST /api/admin/slots] No discount found for ${product_name}`);
       }
     } else {
-      console.log(`[POST /api/admin/slots] Skipping auto-fetch, discount already provided or missing product info`);
+      console.log(`[POST /api/admin/slots] Skipping discount fetch, missing product info`);
     }
 
     // Pass product info for external API products

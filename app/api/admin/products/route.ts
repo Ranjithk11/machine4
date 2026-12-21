@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { fetchLeafwater } from "@/lib/leafwater-fetch";
+import { isDrReddysProduct } from "@/lib/product-slot-utils";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL;
 const DB_TOKEN = process.env.NEXT_PUBLIC_DB_TOKEN;
@@ -74,9 +75,11 @@ async function applyOverrides(products: any[]) {
       const slotDiscount = getSlotDiscountForProduct(productId, product.name);
       const slotRetailPrice = getSlotRetailPriceForProduct(productId, product.name);
       const resolvedDiscount =
-        (override as any)?.discount ??
-        product.discount ??
-        (slotDiscount > 0 ? { value: slotDiscount } : null);
+        isDrReddysProduct(product) || isDrReddysProduct({ name: product.name })
+          ? null
+          : (override as any)?.discount ??
+            product.discount ??
+            (slotDiscount > 0 ? { value: slotDiscount } : null);
       const resolvedRetailPrice =
         override?.retail_price !== undefined && override?.retail_price !== null
           ? override.retail_price

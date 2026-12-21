@@ -221,16 +221,55 @@ export function getSlotDiscountMap(slotsData: unknown): Record<string, number> {
   return map;
 }
 
-export function normalizeProductDiscount(
-  product: any,
-  slotDiscountMap?: Record<string, number>
-): { value: number } | null {
-  const raw = product?.discount;
-  if (raw?.value && Number(raw.value) > 0) return { value: Number(raw.value) };
+const DR_REDDYS_BRAND_ID = "78001084";
+
+/** Dr. Reddy's products are sold at retail price; slot and catalog discounts do not apply. */
+export function isDrReddysProduct(product: unknown): boolean {
+  if (!product || typeof product !== "object") return false;
+  const brandId = getProductBrandId(product);
+  if (
+    brandId === `brands/${DR_REDDYS_BRAND_ID}` ||
+    brandId.endsWith(DR_REDDYS_BRAND_ID)
+  ) {
+    return true;
+  }
+
+  const compact = (value: unknown) =>
+    String(value ?? "")
+      .toLowerCase()
+      .replace(/'/g, "")
+      .replace(/[^a-z0-9]+/g, "");
+
+  const brandName = compact(getProductBrandName(product));
+  if (brandName.includes("drreddy")) return true;
+
+  const record = product as Record<string, unknown>;
+  const name = compact(record.name || record.product_name);
+  return name.includes("drreddy");
+}
+
+function readDiscountValue(raw: unknown): { value: number } | null {
+  if (raw && typeof raw === "object" && "value" in raw && Number((raw as { value: unknown }).value) > 0) {
+    return { value: Number((raw as { value: unknown }).value) };
+  }
   if (typeof raw === "number" && raw > 0) return { value: raw };
   if (typeof raw === "string") {
     const parsed = parseFloat(raw);
     if (Number.isFinite(parsed) && parsed > 0) return { value: parsed };
+  }
+  return null;
+}
+
+export function normalizeProductDiscount(
+  product: any,
+  slotDiscountMap?: Record<string, number>
+): { value: number } | null {
+  if (isDrReddysProduct(product)) return null;
+
+  // A catalog payload includes `discount` on every fetch. Use that value and
+  // do not fall back to the discount last saved on the slot.
+  if (product && Object.prototype.hasOwnProperty.call(product, "discount")) {
+    return readDiscountValue(product.discount);
   }
 
   const key = normalizeProductId(product?.id ?? product?._id);
@@ -509,10 +548,11 @@ export function mergeCatalogWithSlotProducts(
           : imageUrl
             ? [{ url: imageUrl, tag: "" }]
             : [],
-      discount:
-        normalizeProductDiscount(product, slotDiscountMap) ??
-        product?.discount ??
-        null,
+      discount: isDrReddysProduct(product)
+        ? null
+        : normalizeProductDiscount(product, slotDiscountMap) ??
+          product?.discount ??
+          null,
     };
     keys.forEach((key) => byId.set(key, normalized));
   };
@@ -555,15 +595,6 @@ export function mergeCatalogWithSlotProducts(
             : [{ url: slotImage, tag: "" }],
         };
       }
-      if (!normalizeProductDiscount(next, slotDiscountMap)) {
-        const slotDiscount = normalizeProductDiscount(
-          { discount_value: slot.discount_value },
-          slotDiscountMap
-        );
-        if (slotDiscount) {
-          next = { ...next, discount: slotDiscount };
-        }
-      }
       productIdKeys(slot.product_id).forEach((k) => byId.set(k, next));
       byId.set(key, next);
       return;
@@ -586,7 +617,11 @@ export function mergeCatalogWithSlotProducts(
       quantity: Number(slot.quantity || 0),
       discount_value: slot.discount_value,
       discount: normalizeProductDiscount(
-        { id: slot.product_id, discount_value: slot.discount_value },
+        {
+          id: slot.product_id,
+          name: slot.product_name,
+          discount_value: slot.discount_value,
+        },
         slotDiscountMap
       ),
       in_stock: true,
