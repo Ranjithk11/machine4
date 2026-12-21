@@ -8,7 +8,7 @@ import { getJourney, toJourneyWebhook, type KioskJourneyWebhook } from "@/lib/ki
 import { pickCustomerName } from "@/lib/machineContext";
 
 const DEFAULT_SCAN_COMPLETED_WEBHOOK_URL =
-  "https://hook.eu1.make.com/2jsb7s7vin1sohcbdc0ttfv31p9mofhu";
+  "https://hook.eu1.make.com/h0y95hkiom7vtym23l82nezsj921eax1";
 
 /**
  * Fetch machine location from database (Settings)
@@ -29,17 +29,17 @@ export async function getMachineLocation(): Promise<string> {
 }
 
 const DEFAULT_DISPENSE_ERROR_WEBHOOK_URL =
-  "https://hook.eu1.make.com/lsphkpfoosnyvhvjew1a180q3oi6c645";
+  "https://hook.eu1.make.com/rwfuts3rmh6l7ohygqw8t6yy442nxfm3";
 
 const DEFAULT_PAYMENT_WEBHOOK_URL =
-  "https://hook.eu1.make.com/q38x43z4ddv0x654fedj5n661ls8pvig";
+  "https://hook.eu1.make.com/64ilp8jrf8em7xnpicmgcbp6rx1p21e9";
 
 /** Customer scanned, then bought. Direct purchases do not use this hook. */
 const DEFAULT_SCAN_PURCHASE_WEBHOOK_URL =
   "https://hook.eu1.make.com/f60ew2fe3e09xsgzf8ycxs8bh4qx7uiv";
 
 const DEFAULT_DISPENSE_WEBHOOK_URL =
-  "https://hook.eu1.make.com/bel61vvl1lpvleljhuzpyc5osor8fnz3";
+  "https://hook.eu1.make.com/8n6wxjh8f3h3lwd4aovwsf5yprenw7yw";
 
 const DEFAULT_SLOT_UPDATE_WEBHOOK_URL =
   "https://hook.eu1.make.com/5x7cho9eq99j2chogcjedhd3bj0959lg";
@@ -609,6 +609,8 @@ export async function sendPaymentWebhook(
       agent_branch: agentBranch,
       agent_staffname: agentStaffname,
       staff_auth_method: payload.transaction?.staffAuthMethod || "",
+      staff_role: payload.transaction?.staffRole || "",
+      staff_hash: payload.transaction?.staffHash || "",
       amount: payload.transaction?.amount ?? null,
       selected_slots: payload.selectedSlots || [],
       source: journeyFields.source,
@@ -646,6 +648,8 @@ export async function sendPaymentWebhook(
         agent_branch: agentBranch,
         agent_staffname: agentStaffname,
         staff_auth_method: payload.transaction?.staffAuthMethod || "",
+        staff_role: payload.transaction?.staffRole || "",
+        staff_hash: payload.transaction?.staffHash || "",
       },
       spin_wheel: payload.spinWheel ?? null,
     };
@@ -662,9 +666,19 @@ export async function sendPaymentWebhook(
     console.log("[payment webhook] sent:", dedupeKey, "→", url);
 
     const journey = journeyFields.journey;
+    const sentName = String(body.user.name || "").trim();
+    const sentPhone = String(body.user.phone || "").trim();
     const scannedThenBought =
       journey?.path === "scan" && Boolean(String(journey.scan_id || "").trim());
-    if (scannedThenBought) {
+    const hasLoginIdentity =
+      Boolean(sentName) &&
+      !sentName.startsWith("Walk-in") &&
+      Boolean(sentPhone);
+    if (scannedThenBought && !hasLoginIdentity) {
+      console.warn(
+        "[scan purchase webhook] waiting for questionnaire name and phone"
+      );
+    } else if (scannedThenBought) {
       const scanPurchaseUrl =
         process.env.NEXT_PUBLIC_SCAN_PURCHASE_WEBHOOK_URL ||
         DEFAULT_SCAN_PURCHASE_WEBHOOK_URL;
@@ -683,6 +697,123 @@ export async function sendPaymentWebhook(
     }
   } catch (err) {
     console.warn("[payment webhook] unexpected error:", err);
+  }
+}
+
+export interface StaffSaleTrackingPayload {
+  completedBy: {
+    name: string;
+    staffId?: string;
+    phone?: string;
+    branch?: string;
+    note?: string;
+  };
+  user?: PaymentUserInfo;
+  products?: PaymentProductInfo[];
+  transaction?: PaymentTransactionInfo;
+  machineId?: string;
+  machineLocation?: string;
+  machineName?: string;
+  journey?: KioskJourneyWebhook | null;
+}
+
+/** Who on staff completed this sale, posted to the same hook as payment success. */
+export async function sendStaffSaleWebhook(payload: StaffSaleTrackingPayload): Promise<boolean> {
+  const url =
+    process.env.NEXT_PUBLIC_PAYMENT_WEBHOOK_URL ||
+    DEFAULT_PAYMENT_WEBHOOK_URL;
+  const name = payload.completedBy.name.trim();
+  const staffId = (payload.completedBy.staffId || "").trim();
+  if (!name || !staffId) return false;
+
+  const agentName = payload.transaction?.agentName || name;
+  const agentPhone = payload.completedBy.phone || payload.transaction?.staffPhone || "";
+  const agentBranch = payload.completedBy.branch || payload.transaction?.staffBranch || "";
+  const staffRole = payload.transaction?.staffRole || "";
+  const staffHash = payload.transaction?.staffHash || "";
+  const staffAuthMethod = payload.transaction?.staffAuthMethod || "";
+  const agentStaffname = [name, agentPhone, agentBranch].filter(Boolean).join("|");
+
+  const body = {
+    event: "staff_sale_tracking",
+    occurred_at: new Date().toISOString(),
+    machine: {
+      machine_id: payload.machineId || "",
+      machine_name: payload.machineName || "",
+      machine_location: payload.machineLocation || "",
+    },
+    machine_id: payload.machineId || "",
+    machine_location: payload.machineLocation || "",
+    machine_name: payload.machineName || "",
+    agent_name: agentName,
+    agent_phone: agentPhone,
+    agent_branch: agentBranch,
+    agent_staffname: agentStaffname,
+    staff_auth_method: staffAuthMethod,
+    staff_id: staffId,
+    staff_role: staffRole,
+    staff_hash: staffHash,
+    completed_by: {
+      name,
+      staff_id: staffId,
+      phone: agentPhone,
+      branch: agentBranch,
+      role: staffRole,
+      hash: staffHash,
+      auth_method: staffAuthMethod,
+      note: payload.completedBy.note || "",
+    },
+    user: {
+      user_id: payload.user?.userId || "",
+      name: payload.user?.name || "",
+      email: payload.user?.email || "",
+      phone: payload.user?.phone || "",
+    },
+    products: (payload.products || []).map((p) => ({
+      id: p.id || "",
+      name: p.name || "",
+      quantity: p.quantity ?? 1,
+      slot_id: p.slotId ?? "",
+      retail_price: p.retailPrice ?? null,
+      amount: p.amount ?? null,
+      is_travel_kit: Boolean(p.isTravelKit),
+      fulfillment: p.fulfillment || (p.isTravelKit ? "agent_handoff" : "machine"),
+    })),
+    transaction: {
+      order_id: payload.transaction?.orderId || "",
+      payment_id: payload.transaction?.paymentId || "",
+      amount: payload.transaction?.amount ?? null,
+      currency: payload.transaction?.currency || "INR",
+      status: payload.transaction?.status || "",
+      method: payload.transaction?.method || "",
+      agent_name: agentName,
+      agent_phone: agentPhone,
+      agent_branch: agentBranch,
+      agent_staffname: agentStaffname,
+      staff_auth_method: staffAuthMethod,
+      staff_id: staffId,
+      staff_role: staffRole,
+      staff_hash: staffHash,
+    },
+    journey: payload.journey ?? null,
+  };
+
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      keepalive: true,
+    });
+    if (!res.ok) {
+      console.warn("[staff sale webhook] request failed:", res.status);
+      return false;
+    }
+    console.log("[staff sale webhook] sent →", url);
+    return true;
+  } catch (err) {
+    console.warn("[staff sale webhook] request failed:", err);
+    return false;
   }
 }
 

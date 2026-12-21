@@ -70,6 +70,19 @@ export default function PaymentReporter({
       if (cancelled) return;
       if (!resolvedTx.orderId && !resolvedTx.paymentId) return;
 
+      const scanPurchase =
+        journey?.path === "scan" && Boolean(String(journey.scan_id || "").trim());
+      const customerName = String(user?.name || "").trim();
+      const customerPhone = String(user?.phone || "").trim();
+      // Questionnaire name and mobile are required for a scanned purchase.
+      // Wait until they are available instead of sending the walk-in fallback.
+      if (
+        scanPurchase &&
+        (!customerName || customerName.startsWith("Walk-in") || !customerPhone)
+      ) {
+        return;
+      }
+
       const keys = paymentWebhookDedupeKeys(resolvedTx);
       const key = keys[0] || "";
       if (!key) return;
@@ -99,9 +112,20 @@ export default function PaymentReporter({
     return () => {
       cancelled = true;
     };
-    // intentionally keyed on txIdentity — not products/user object identity
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, txIdentity, machineLocation, machineName]);
+  }, [
+    active,
+    txIdentity,
+    machineLocation,
+    machineName,
+    user?.name,
+    user?.phone,
+    user?.email,
+    user?.userId,
+    journey?.path,
+    journey?.scan_id,
+    journey?.customer_name,
+    journey?.customer_phone,
+  ]);
 
   return null;
 }
