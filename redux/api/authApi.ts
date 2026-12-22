@@ -86,8 +86,8 @@ export const updateToken = (token: JWT, user: User) => {
       token.lastName =
         incomingLast && incomingLast.toLowerCase() !== "undefined" ? incomingLast : "";
     }
-    token.email = user?.email;
-    token.mobileNumber = user?.mobileNumber;
+    if (user?.email) token.email = user.email;
+    if (user?.mobileNumber) token.mobileNumber = user.mobileNumber;
     token.isEmailVerified = user?.isEmailVerified;
     token.isProfileCompleted = user?.isProfileCompleted;
     token.dateOfBirth = user?.dateOfBirth;

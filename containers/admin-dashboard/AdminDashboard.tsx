@@ -40,6 +40,7 @@ interface AdminDashboardProps {
   onTravelKitsClick?: () => void;
   onDispenseIssueClick?: () => void;
   onLandingShopClick?: () => void;
+  onIdleVideosClick?: () => void;
   onSyncClick?: () => void;
   onSlotClick?: (slotNumber: number) => void;
   onProductEditClick?: (productId: string) => void;
@@ -67,6 +68,7 @@ export default function AdminDashboard({
   onTravelKitsClick,
   onDispenseIssueClick,
   onLandingShopClick,
+  onIdleVideosClick,
   onSyncClick,
   onSlotClick,
   onProductEditClick,
@@ -164,6 +166,7 @@ export default function AdminDashboard({
           onTravelKitsClick={onTravelKitsClick}
           onDispenseIssueClick={onDispenseIssueClick}
           onLandingShopClick={onLandingShopClick}
+          onIdleVideosClick={onIdleVideosClick}
         />
 
         <VendingMachineConfig

@@ -6,6 +6,7 @@ import ProductCard from "./ProductCard";
 import {
   buildSlotsMap,
   getSlotDiscountMap,
+  resolveProductRetailPrice,
   getSlotInfoForProduct,
   mergeCatalogWithSlotProducts,
   normalizeProductDiscount,
@@ -26,17 +27,18 @@ type Props = {
   data: any;
 };
 
-const mapProductToCardProps = (product: any, slotDiscountMap?: Record<string, number>) => {
+const mapProductToCardProps = (
+  product: any,
+  slotDiscountMap?: Record<string, number>,
+  slotsData?: unknown
+) => {
   const imageUrl =
     product?.images?.[0]?.url ||
     product?.image_url ||
     product?.images?.[0] ||
     "";
 
-  const retailPrice =
-    product?.retailPrice ??
-    product?.retail_price ??
-    0;
+  const retailPrice = resolveProductRetailPrice(product, slotsData);
 
   const productId = product?._id || product?.id;
 
@@ -205,7 +207,7 @@ export default function VendingProducts({ data }: Props) {
     let cancelled = false;
 
     const checkAvailableCategories = async () => {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/+$/, "");
       const dbToken = process.env.NEXT_PUBLIC_DB_TOKEN || "";
       if (!apiUrl) return;
 
@@ -403,7 +405,7 @@ export default function VendingProducts({ data }: Props) {
                   {catGroup.products.map((row: any, idx: number) => {
                     const product = row?.product;
                     const slotInfo = row?.slotInfo;
-                    const mappedProduct = mapProductToCardProps(product, slotDiscountMap);
+                    const mappedProduct = mapProductToCardProps(product, slotDiscountMap, rawSlotsData);
                     const productQty = slotInfo?.quantity ?? 0;
                     return (
                       <Grid item xs={6} md={3} key={`personalized-${String(mappedProduct._id)}-${idx}`} sx={{ display: "flex", justifyContent: "center" }}>
@@ -593,7 +595,7 @@ export default function VendingProducts({ data }: Props) {
             (selectedCategory === "all" ? sortedProducts : sortedProducts.slice(0, 4)).map((row: any, idx: number) => {
               const product = row?.product;
               const slotInfo = row?.slotInfo;
-              const mappedProduct = mapProductToCardProps(product, slotDiscountMap);
+              const mappedProduct = mapProductToCardProps(product, slotDiscountMap, rawSlotsData);
               const productQty = row?.quantity ?? slotInfo?.quantity ?? 0;
               const isAvailable = row?.isAvailable ?? productQty > 0;
               return (

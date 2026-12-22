@@ -19,6 +19,7 @@ import { url } from "inspector";
 import { useMediaQuery, useTheme } from "@mui/material";
 import BuyNowDialog from "./BuyNowDialog";
 import NewProductCard from "./NewProductCard";
+import { isDrReddysProduct } from "@/lib/product-slot-utils";
 
 interface ProductCardProps {
   ribbenColor?: string;
@@ -227,7 +228,7 @@ const ProductCard = ({
     setOpenBuyNow(true);
   };
 
-  const discountValue = Number(discount?.value ?? 0);
+  const discountValue = isDrReddysProduct({ name, category }) ? 0 : Number(discount?.value ?? 0);
   const hasDiscount = Number.isFinite(discountValue) && discountValue > 0;
 
   const handlePostHogEvent = (eventName: string) => {

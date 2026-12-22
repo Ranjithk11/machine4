@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Box, CircularProgress, Typography } from "@mui/material";
 import { useSession } from "next-auth/react";
+import { SLOT_DISCOUNTS_SYNCED_EVENT } from "@/components/StartupSync";
 import {
   useGetUploadImageInfoMutation,
   useLazyFetchRecommnedSkinAttributesQuery,
@@ -223,6 +224,10 @@ export default function KioskReportPage() {
     };
 
     void loadProducts();
+    const onDiscountsSynced = () => {
+      void loadProducts();
+    };
+    window.addEventListener(SLOT_DISCOUNTS_SYNCED_EVENT, onDiscountsSynced);
 
     // Safety: never leave the spinner spinning if fetch hangs.
     const safety = window.setTimeout(() => {
@@ -232,6 +237,7 @@ export default function KioskReportPage() {
     return () => {
       cancelled = true;
       window.clearTimeout(safety);
+      window.removeEventListener(SLOT_DISCOUNTS_SYNCED_EVENT, onDiscountsSynced);
     };
   }, [
     sessionReady,

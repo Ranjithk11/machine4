@@ -11,6 +11,7 @@ import {
 import { resolvePaymentForWebhook } from "@/lib/resolveWebhookPayment";
 import type { SpinWheelWebhookPayload } from "@/lib/spin-wheel/webhook";
 import type { KioskJourneyWebhook } from "@/lib/kiosk-journey";
+import { isPlaceholderCustomerName } from "@/lib/machineContext";
 
 interface PaymentReporterProps {
   active: boolean;
@@ -78,7 +79,7 @@ export default function PaymentReporter({
       // Wait until they are available instead of sending the walk-in fallback.
       if (
         scanPurchase &&
-        (!customerName || customerName.startsWith("Walk-in") || !customerPhone)
+        (isPlaceholderCustomerName(customerName) || !customerPhone)
       ) {
         return;
       }

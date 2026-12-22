@@ -5,6 +5,7 @@ import DoorFrontOutlinedIcon from "@mui/icons-material/DoorFrontOutlined";
 import LuggageOutlinedIcon from "@mui/icons-material/LuggageOutlined";
 import ReportProblemOutlinedIcon from "@mui/icons-material/ReportProblemOutlined";
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
+import OndemandVideoOutlinedIcon from "@mui/icons-material/OndemandVideoOutlined";
 import ActionButton from "./ActionButton";
 import Image from "next/image";
 
@@ -21,6 +22,7 @@ interface DashboardTitleProps {
   onTravelKitsClick?: () => void;
   onDispenseIssueClick?: () => void;
   onLandingShopClick?: () => void;
+  onIdleVideosClick?: () => void;
 }
 
 export default function DashboardTitle({
@@ -36,6 +38,7 @@ export default function DashboardTitle({
   onTravelKitsClick,
   onDispenseIssueClick,
   onLandingShopClick,
+  onIdleVideosClick,
 }: DashboardTitleProps) {
   return (
     <Box
@@ -219,6 +222,11 @@ export default function DashboardTitle({
           icon={<StorefrontOutlinedIcon sx={{ fontSize: 40, color: "#323232" }} />}
           label="Landing Shop"
           onClick={onLandingShopClick}
+        />
+        <ActionButton
+          icon={<OndemandVideoOutlinedIcon sx={{ fontSize: 40, color: "#323232" }} />}
+          label="Idle Screen"
+          onClick={onIdleVideosClick}
         />
       </Box>
 

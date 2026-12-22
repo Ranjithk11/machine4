@@ -144,9 +144,13 @@ export function dismissDirectToScanBridge(): void {
 
 export function setJourneyProfile(profile: KioskJourneyProfile): void {
   const current = readJourney();
+  if (!current) {
+    beginKioskJourney("scan", "landing_scan", { profile });
+    return;
+  }
   patchJourney({
     profile: {
-      ...(current?.profile || {}),
+      ...(current.profile || {}),
       ...profile,
     },
   });

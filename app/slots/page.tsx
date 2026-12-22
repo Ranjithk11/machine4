@@ -19,7 +19,11 @@ import {
   isDrReddysProduct,
   mergeProductsIntoMap,
   productIdsMatch,
+  readDiscountPercent,
+  resolveProductRetailPrice,
 } from "@/lib/product-slot-utils";
+import { fetchCatalogProducts } from "@/lib/catalog-products";
+import { SLOT_DISCOUNTS_SYNCED_EVENT } from "@/components/StartupSync";
 
 type VendingSlot = {
   slot_id: number;
@@ -50,41 +54,6 @@ const getProductImageUrl = (product: any): string => {
     "";
   return typeof candidate === "string" ? candidate.trim() : "";
 };
-
-/** Paginate the full catalog once instead of one request per product id. */
-async function fetchAllProducts(): Promise<any[]> {
-  const PAGE_SIZE = 100;
-  const allProducts: any[] = [];
-  const seenIds = new Set<string>();
-
-  for (let page = 1; page <= 50; page += 1) {
-    const params = new URLSearchParams({
-      page: String(page),
-      limit: String(PAGE_SIZE),
-    });
-    const res = await fetch(`/api/admin/products?${params.toString()}`, {
-      method: "GET",
-      headers: { "Content-Type": "application/json" },
-      cache: "no-store",
-    });
-    if (!res.ok) break;
-
-    const json = await res.json();
-    const batch = parseProductsResponse(json);
-    if (batch.length === 0) break;
-
-    batch.forEach((product) => {
-      const id = String(product?.id ?? product?._id ?? "");
-      if (!id || seenIds.has(id)) return;
-      seenIds.add(id);
-      allProducts.push(product);
-    });
-
-    if (batch.length < PAGE_SIZE) break;
-  }
-
-  return allProducts;
-}
 
 export default function SlotsPage() {
   const router = useRouter();
@@ -188,7 +157,7 @@ export default function SlotsPage() {
     };
   }, [addDialogOpen, selectedSlotId, slotsData, productsMap]);
 
-  // Fetch slot assignments/quantity
+  // Fetch slot assignments/quantity. Repeat after each catalog discount sync.
   useEffect(() => {
     let cancelled = false;
 
@@ -227,18 +196,24 @@ export default function SlotsPage() {
     };
 
     run();
+    const onSynced = () => {
+      discountBackfillStarted.current = false;
+      void run();
+    };
+    window.addEventListener(SLOT_DISCOUNTS_SYNCED_EVENT, onSynced);
     return () => {
       cancelled = true;
+      window.removeEventListener(SLOT_DISCOUNTS_SYNCED_EVENT, onSynced);
     };
   }, []);
 
-  // Load the full product catalog once (paginated) for id-based enrichment.
+  // Fresh catalog on every visit so the open slot uses the current discount.
   useEffect(() => {
     let cancelled = false;
 
     const run = async () => {
       try {
-        const products = await fetchAllProducts();
+        const products = await fetchCatalogProducts();
         if (cancelled) return;
         setProductsMap(indexProductsById(products));
       } catch {
@@ -252,7 +227,7 @@ export default function SlotsPage() {
     };
   }, []);
 
-  // Refresh every slot discount from the catalog fetch on each visit.
+  // Backfill discount_value once when slots + catalog are both available.
   useEffect(() => {
     if (discountBackfillStarted.current) return;
     if (Object.keys(productsMap).length === 0 || Object.keys(slotsData).length === 0) return;
@@ -266,14 +241,16 @@ export default function SlotsPage() {
       const product = findProductInMap(productsMap, slot.product_id);
       if (!product && !isDrReddysProduct({ name: slot.product_name })) return;
 
-      const discountVal =
-        isDrReddysProduct(product) || isDrReddysProduct({ name: slot.product_name })
-          ? 0
-          : Number((product as any)?.discount?.value) || 0;
-      const current = Number(slot.discount_value) || 0;
-      if (current === discountVal) return;
+      const hideDiscount =
+        isDrReddysProduct(product) || isDrReddysProduct({ name: slot.product_name });
+      const discountVal = hideDiscount ? 0 : readDiscountPercent((product as any)?.discount);
+      const currentDiscount = Number(slot.discount_value);
+      const discountChanged = !(Number.isFinite(currentDiscount) && currentDiscount === discountVal);
+      if (!discountChanged) return;
 
-      updates[slot.slot_id] = discountVal;
+      if (discountVal > 0 || (Number.isFinite(currentDiscount) && currentDiscount > 0)) {
+        updates[slot.slot_id] = discountVal;
+      }
       fetch("/api/admin/slots", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -350,16 +327,23 @@ export default function SlotsPage() {
     // Slot assignment is the source of truth for what the customer sees.
     const name = slot.product_name || product?.name || "Product";
     const imageUrl = slot.image_url || getProductImageUrl(product);
-    const retailPrice = slot.retail_price ?? product?.retail_price ?? 0;
+    const retailPrice = resolveProductRetailPrice(
+      {
+        ...(product || {}),
+        _id: slot.product_id,
+        id: slot.product_id,
+        retailPrice: product?.retailPrice ?? product?.retail_price,
+        retail_price: product?.retail_price ?? product?.retailPrice,
+      },
+      { [slot.slot_id]: slot }
+    ) || slot.retail_price || product?.retail_price || 0;
     
-    const ignoreDiscount =
-      isDrReddysProduct(product) || isDrReddysProduct({ name: slot.product_name });
-    const catalogDiscount = Number(product?.discount?.value) || 0;
-    const productDiscount = ignoreDiscount
+    const hideDiscount =
+      isDrReddysProduct(product) ||
+      isDrReddysProduct({ name: slot.product_name, category: slot.category });
+    const productDiscount = hideDiscount
       ? 0
-      : product
-        ? catalogDiscount
-        : Number(slot.discount_value) || 0;
+      : readDiscountPercent(product?.discount) || Number(slot.discount_value) || 0;
     
     // Calculate discounted price for cart display
     const finalPrice = productDiscount > 0

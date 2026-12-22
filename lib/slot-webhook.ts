@@ -62,7 +62,7 @@ async function loadCatalogCategories(): Promise<Map<string, string>> {
   }
 
   const map = new Map<string, string>();
-  const API_BASE = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
+  const API_BASE = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/+$/, "");
   if (!API_BASE) return map;
 
   try {

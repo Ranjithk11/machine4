@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  catalogDiscountPercent,
+  catalogRetailPrice,
+  findCatalogProduct,
+  loadCatalogProductMap,
+} from "@/lib/catalog-discounts";
+import {
   sendAllSlotsUpdate,
   maybeDailyFullSync,
   maybeMorningInventorySync,
@@ -27,8 +33,14 @@ export async function GET() {
       if (!slot.product_id) continue;
       const cleanId = String(slot.product_id).replace(/^products\//, "");
       const override = overrides[cleanId] || overrides[String(slot.product_id)];
-      if (override?.retail_price !== undefined && override?.retail_price !== null) {
-        slot.retail_price = override.retail_price;
+      const overridePrice = Number(override?.retail_price);
+      if (
+        override?.retail_price !== undefined &&
+        override?.retail_price !== null &&
+        Number.isFinite(overridePrice) &&
+        overridePrice >= 50
+      ) {
+        slot.retail_price = overridePrice;
       }
     }
 
@@ -51,83 +63,35 @@ export async function GET() {
   }
 }
 
-// Fetch product discount from external API
-async function fetchProductDiscount(productId: string, productName: string): Promise<number | null> {
+async function fetchCatalogPricing(
+  productId: string,
+  productName: string
+): Promise<{ discount: number | null; retailPrice: number | null }> {
+  const empty = { discount: null, retailPrice: null };
   try {
-    const API_BASE = process.env.NEXT_PUBLIC_API_URL;
-    const DB_TOKEN = process.env.NEXT_PUBLIC_DB_TOKEN;
-
-    if (!API_BASE) {
-      console.warn('[fetchProductDiscount] NEXT_PUBLIC_API_URL not set');
-      return null;
+    const map = await loadCatalogProductMap();
+    if (map.size === 0) {
+      console.warn("[fetchCatalogPricing] Catalog fetch returned no products");
+      return empty;
     }
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-
-    if (DB_TOKEN) {
-      headers['x-db-token'] = DB_TOKEN;
-    }
-
-    // Try to fetch product by ID
-    let url = `${API_BASE}/product/fetch-by-filter?limit=50`;
-    console.log(`[fetchProductDiscount] Fetching from: ${url}`);
-    const response = await fetch(url, { headers, cache: 'no-store' });
-
-    if (!response.ok) {
-      console.warn(`[fetchProductDiscount] API request failed: ${response.status}`);
-      return null;
-    }
-
-    const result = await response.json();
-    const products = result?.data?.[0]?.products || result?.data || [];
-    console.log(`[fetchProductDiscount] Fetched ${products.length} products`);
-
-    // Clean product ID - remove "products/" prefix if present
-    const cleanProductId = productId.replace(/^products\//, '');
-    console.log(`[fetchProductDiscount] Looking for product_id: ${productId} (clean: ${cleanProductId}), name: ${productName}`);
-
-    // Try to find product by ID or name
-    let product = products.find((p: any) => {
-      const pid = String(p._id || p.id).replace(/^products\//, '');
-      return pid === cleanProductId || pid === productId;
-    });
-
-    if (!product && productName) {
-      const cleanName = productName.toUpperCase().trim();
-      console.log(`[fetchProductDiscount] Trying to find by name: ${cleanName}`);
-      product = products.find((p: any) => {
-        return p.name && p.name.toUpperCase().trim() === cleanName;
-      });
-    }
-
+    const product = findCatalogProduct(map, productId, productName);
     if (!product) {
-      console.warn(`[fetchProductDiscount] Product not found: ${productId} / ${productName}`);
-      return null;
+      console.warn(`[fetchCatalogPricing] Product not found: ${productId} / ${productName}`);
+      return empty;
     }
 
-    console.log(`[fetchProductDiscount] Found product:`, product.name, product._id || product.id);
-    if (isDrReddysProduct(product) || isDrReddysProduct({ name: productName })) {
-      console.log(`[fetchProductDiscount] Ignoring discount for Dr. Reddy's product`);
-      return 0;
-    }
-    const discount = product?.discount;
-    const discountValue = discount?.value || discount?.percentage || discount;
-
-    console.log(`[fetchProductDiscount] Discount data:`, discount);
-
-    if (discountValue && Number(discountValue) > 0) {
-      const finalDiscount = Number(discountValue);
-      console.log(`[fetchProductDiscount] Returning discount: ${finalDiscount}%`);
-      return finalDiscount;
-    }
-
-    console.log(`[fetchProductDiscount] No valid discount found`);
-    return null;
+    const drReddys =
+      isDrReddysProduct(product) || isDrReddysProduct({ name: productName });
+    const percent = drReddys ? 0 : catalogDiscountPercent(product);
+    const retailPrice = catalogRetailPrice(product);
+    return {
+      discount: percent > 0 ? percent : 0,
+      retailPrice: retailPrice > 0 ? retailPrice : null,
+    };
   } catch (error) {
-    console.error('[fetchProductDiscount] Error:', error);
-    return null;
+    console.error("[fetchCatalogPricing] Error:", error);
+    return empty;
   }
 }
 
@@ -166,7 +130,7 @@ export async function POST(request: NextRequest) {
     const previousProductId = existingSlot?.product_id ?? null;
     const previousProductName = existingSlot?.product_name ?? undefined;
 
-    const parsedRetailPrice =
+    let parsedRetailPrice =
       retail_price !== undefined && retail_price !== null && retail_price !== ""
         ? parseFloat(String(retail_price))
         : undefined;
@@ -176,21 +140,26 @@ export async function POST(request: NextRequest) {
 
     console.log(`[POST /api/admin/slots] Initial discount_value: ${discount_value}, finalDiscountValue: ${finalDiscountValue}`);
 
-    if (isDrReddysProduct({ name: product_name })) {
-      finalDiscountValue = 0;
-      console.log(`[POST /api/admin/slots] Ignoring discount for Dr. Reddy's product: ${product_name}`);
-    } else if (product_id && product_name) {
-      console.log(`[POST /api/admin/slots] Fetching discount for product: ${product_name} (${product_id})`);
-      const apiDiscount = await fetchProductDiscount(String(product_id), String(product_name));
-      if (apiDiscount === 0) {
+    if (product_id && product_name) {
+      console.log(`[POST /api/admin/slots] Fetching catalog price/discount for ${product_name} (${product_id})`);
+      const catalog = await fetchCatalogPricing(String(product_id), String(product_name));
+      if (isDrReddysProduct({ name: product_name })) {
         finalDiscountValue = 0;
         console.log(`[POST /api/admin/slots] Ignoring discount for Dr. Reddy's product: ${product_name}`);
-      } else if (apiDiscount && apiDiscount > 0) {
-        finalDiscountValue = apiDiscount;
-        console.log(`[POST /api/admin/slots] Found discount ${apiDiscount}% for ${product_name}`);
+      } else if (catalog.discount !== null) {
+        finalDiscountValue = catalog.discount;
+        console.log(`[POST /api/admin/slots] Catalog discount ${catalog.discount}% for ${product_name}`);
       } else if (finalDiscountValue === undefined) {
         console.log(`[POST /api/admin/slots] No discount found for ${product_name}`);
       }
+      if (
+        (parsedRetailPrice === undefined || Number.isNaN(parsedRetailPrice)) &&
+        catalog.retailPrice
+      ) {
+        parsedRetailPrice = catalog.retailPrice;
+      }
+    } else if (isDrReddysProduct({ name: product_name })) {
+      finalDiscountValue = 0;
     } else {
       console.log(`[POST /api/admin/slots] Skipping discount fetch, missing product info`);
     }
@@ -222,7 +191,12 @@ export async function POST(request: NextRequest) {
 
     if (cleanProductId) {
       if (parsedRetailPrice !== undefined && !Number.isNaN(parsedRetailPrice)) {
-        adminDb.setProductOverride(cleanProductId, { retail_price: parsedRetailPrice });
+        // Persist the admin/slot price so slots GET and catalog sync keep it.
+        adminDb.setProductOverride(cleanProductId, {
+          name: product_name,
+          category: category,
+          retail_price: parsedRetailPrice,
+        });
         adminDb.updateSlotsRetailPriceForProduct(cleanProductId, parsedRetailPrice, product_name);
       }
       adminDb.syncProductInventoryFromSlots(cleanProductId, product_name);

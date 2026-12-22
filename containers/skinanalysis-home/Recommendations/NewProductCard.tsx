@@ -8,6 +8,7 @@ import { useCart } from "./CartContext";
 import { SuccessOverlay } from "./components";
 import { useVoiceMessages } from "@/contexts/VoiceContext";
 import { normalizeProductId } from "@/utils/normalizeProductId";
+import { isDrReddysProduct } from "@/lib/product-slot-utils";
 
 interface NewProductCardProps {
   open: boolean;
@@ -87,10 +88,11 @@ const NewProductCard = ({
     }
   }, [open, id]);
 
+  const appliedDiscount = isDrReddysProduct({ name }) ? 0 : discountValue;
   const discountedPrice = useMemo(() => {
-    if (!discountValue || isNaN(discountValue)) return retailPrice;
-    return Math.round(retailPrice - retailPrice * (discountValue / 100));
-  }, [retailPrice, discountValue]);
+    if (!appliedDiscount || isNaN(appliedDiscount)) return retailPrice;
+    return Math.round(retailPrice - retailPrice * (appliedDiscount / 100));
+  }, [retailPrice, appliedDiscount]);
 
   const savings = retailPrice - discountedPrice;
   const savingsPercent = retailPrice > 0 ? Math.round((savings / retailPrice) * 100) : 0;
@@ -118,7 +120,7 @@ const NewProductCard = ({
       imageUrl,
       priceText: `INR.${discountedPrice}/-`,
       originalPrice: retailPrice,
-      discountValue,
+      discountValue: appliedDiscount,
       quantity: 1,
       slotId,
     });

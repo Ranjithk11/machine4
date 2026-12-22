@@ -5,7 +5,7 @@
 
 import type { SpinWheelWebhookPayload } from "@/lib/spin-wheel/webhook";
 import { getJourney, toJourneyWebhook, type KioskJourneyWebhook } from "@/lib/kiosk-journey";
-import { pickCustomerName } from "@/lib/machineContext";
+import { isPlaceholderCustomerName, pickCustomerName } from "@/lib/machineContext";
 
 const DEFAULT_SCAN_COMPLETED_WEBHOOK_URL =
   "https://hook.eu1.make.com/h0y95hkiom7vtym23l82nezsj921eax1";
@@ -193,12 +193,27 @@ export async function sendScanCompletedWebhook(
     const scanTime = payload.scanTime || new Date().toISOString();
 
     const journeyFields = withJourneyFields(payload.journey);
+    const liveProfile = getJourney()?.profile;
+    const scanName =
+      pickCustomerName(
+        payload.name,
+        journeyFields.journey?.customer_name,
+        liveProfile?.name
+      ) || "";
+    const scanEmail =
+      String(payload.email || "").trim() ||
+      String(journeyFields.journey?.customer_email || "").trim() ||
+      String(liveProfile?.email || "").trim();
+    const scanPhone =
+      String(payload.phone || "").trim() ||
+      String(journeyFields.journey?.customer_phone || "").trim() ||
+      String(liveProfile?.phone || "").trim();
 
     const primaryBody = {
       event: "scan_completed",
-      name: payload.name || "",
-      email: payload.email || "",
-      phone: payload.phone || "",
+      name: scanName,
+      email: scanEmail,
+      phone: scanPhone,
       result_url: resultUrl,
       scan_time: scanTime,
       machine_name: payload.machineName || "",
@@ -209,9 +224,9 @@ export async function sendScanCompletedWebhook(
     const detailedBody = {
       event: "scan_completed",
       userId,
-      name: payload.name || "",
-      email: payload.email || "",
-      phone: payload.phone || "",
+      name: scanName,
+      email: scanEmail,
+      phone: scanPhone,
       result_url: resultUrl,
       scan_time: scanTime,
       machine_name: payload.machineName || "",
@@ -671,8 +686,7 @@ export async function sendPaymentWebhook(
     const scannedThenBought =
       journey?.path === "scan" && Boolean(String(journey.scan_id || "").trim());
     const hasLoginIdentity =
-      Boolean(sentName) &&
-      !sentName.startsWith("Walk-in") &&
+      !isPlaceholderCustomerName(sentName) &&
       Boolean(sentPhone);
     if (scannedThenBought && !hasLoginIdentity) {
       console.warn(

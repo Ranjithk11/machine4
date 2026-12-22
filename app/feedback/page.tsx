@@ -37,6 +37,7 @@ import {
   mergeMachineContext,
   getWebhookUserId,
   getWalkInDisplayName,
+  pickCustomerName,
 } from "@/lib/machineContext";
 import { resolveCheckoutPaymentClient } from "@/lib/checkoutPaymentResolve";
 import {
@@ -408,6 +409,8 @@ export default function FeedbackPage() {
     const sessionUser = session?.user as
       | {
           name?: string;
+          firstName?: string;
+          lastName?: string;
           email?: string;
           mobileNumber?: string;
           phoneNumber?: string;
@@ -418,14 +421,17 @@ export default function FeedbackPage() {
       | { customer_name?: string; customer_phone?: string; customer_email?: string }
       | undefined;
     const profile = getJourney()?.profile;
-    const sessionName = String(sessionUser?.name || "").trim();
-    const loginName =
-      sessionName && !sessionName.startsWith("Walk-in") ? sessionName : "";
+    const fromParts = [sessionUser?.firstName, sessionUser?.lastName]
+      .map((part) => String(part ?? "").trim())
+      .filter((part) => part && part.toLowerCase() !== "undefined")
+      .join(" ");
     const name =
-      loginName ||
-      String(stamped?.customer_name || "").trim() ||
-      String(profile?.name || "").trim() ||
-      getWalkInDisplayName(session, mergedMachine);
+      pickCustomerName(
+        sessionUser?.name,
+        fromParts,
+        stamped?.customer_name,
+        profile?.name
+      ) || getWalkInDisplayName(session, mergedMachine, profile?.name);
     const phone =
       String(
         sessionUser?.mobileNumber ||

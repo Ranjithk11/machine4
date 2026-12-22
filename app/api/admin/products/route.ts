@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { fetchLeafwater } from "@/lib/leafwater-fetch";
-import { isDrReddysProduct } from "@/lib/product-slot-utils";
+import { leafwaterApiBase } from "@/lib/leafwater-api-base";
+import { isDrReddysProduct, readDiscountPercent } from "@/lib/product-slot-utils";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL;
+const API_BASE = leafwaterApiBase();
 const DB_TOKEN = process.env.NEXT_PUBLIC_DB_TOKEN;
 
 // Check if we're running on Vercel (serverless) or locally
@@ -74,15 +75,28 @@ async function applyOverrides(products: any[]) {
       const slotIds = slots.map((slot) => slot.slot_id).sort((a, b) => a - b);
       const slotDiscount = getSlotDiscountForProduct(productId, product.name);
       const slotRetailPrice = getSlotRetailPriceForProduct(productId, product.name);
+      const percent =
+        readDiscountPercent((override as any)?.discount) ||
+        readDiscountPercent(product.discount) ||
+        slotDiscount;
       const resolvedDiscount =
         isDrReddysProduct(product) || isDrReddysProduct({ name: product.name })
           ? null
-          : (override as any)?.discount ??
-            product.discount ??
-            (slotDiscount > 0 ? { value: slotDiscount } : null);
-      const resolvedRetailPrice =
-        override?.retail_price !== undefined && override?.retail_price !== null
-          ? override.retail_price
+          : percent > 0
+            ? { value: percent }
+            : null;
+      const catalogPrice = Number(product.retail_price ?? product.retailPrice ?? 0);
+      const overridePrice = Number(override?.retail_price);
+      const overrideLooksReal =
+        override?.retail_price !== undefined &&
+        override?.retail_price !== null &&
+        Number.isFinite(overridePrice) &&
+        overridePrice > 0 &&
+        !(overridePrice < 50 && catalogPrice >= 50);
+      const resolvedRetailPrice = overrideLooksReal
+        ? overridePrice
+        : Number.isFinite(catalogPrice) && catalogPrice > 0
+          ? catalogPrice
           : slotRetailPrice ?? product.retail_price;
       
       if (override) {
@@ -92,6 +106,7 @@ async function applyOverrides(products: any[]) {
           name: override.name ?? product.name,
           category: override.category ?? product.category,
           retail_price: resolvedRetailPrice,
+          retailPrice: resolvedRetailPrice,
           quantity,
           in_stock: quantity > 0,
           slot_ids: slotIds,
@@ -101,6 +116,7 @@ async function applyOverrides(products: any[]) {
       return {
         ...product,
         retail_price: resolvedRetailPrice,
+        retailPrice: resolvedRetailPrice,
         quantity: totalQuantity,
         in_stock: totalQuantity > 0,
         slot_ids: slotIds,

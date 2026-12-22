@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { AdminDashboard } from "@/containers/admin-dashboard";
-import { SlotAssignmentModal, MachineStatusModal, EditProductModal, MachineSettingsModal, TravelKitsStaffModal, DispenseIssueModal, LandingShopModal } from "@/containers/admin-dashboard/components";
+import { SlotAssignmentModal, MachineStatusModal, EditProductModal, MachineSettingsModal, TravelKitsStaffModal, DispenseIssueModal, LandingShopModal, IdleVideosModal } from "@/containers/admin-dashboard/components";
 import { Snackbar, Alert } from "@mui/material";
 import { useRouter } from "next/navigation";
 import {
@@ -21,6 +21,7 @@ import {
   productIdKeys,
   getSlotRetailPriceForProduct,
   isDrReddysProduct,
+  readDiscountPercent,
 } from "@/lib/product-slot-utils";
 
 export default function AdminDashboardPage() {
@@ -59,6 +60,7 @@ export default function AdminDashboardPage() {
   const [travelKitsModalOpen, setTravelKitsModalOpen] = useState(false);
   const [dispenseIssueModalOpen, setDispenseIssueModalOpen] = useState(false);
   const [landingShopModalOpen, setLandingShopModalOpen] = useState(false);
+  const [idleVideosModalOpen, setIdleVideosModalOpen] = useState(false);
 
   // Redux queries
   const { data: slotsData, isLoading: slotsLoading, refetch: refetchSlots } = useGetVendingSlotsQuery();
@@ -83,7 +85,7 @@ export default function AdminDashboardPage() {
     const fetchAllProducts = async () => {
       if (hasFetchedAllProducts) return;
 
-      const API_BASE = process.env.NEXT_PUBLIC_API_URL;
+      const API_BASE = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/+$/, "");
       if (!API_BASE) return;
       setHasFetchedAllProducts(true);
 
@@ -241,7 +243,7 @@ export default function AdminDashboardPage() {
     adminMatch?: InventoryProductRow
   ): number => {
     const slotPrice = getSlotRetailPriceForProduct(productId, slotsData);
-    if (slotPrice !== undefined) return slotPrice;
+    if (slotPrice !== undefined && slotPrice > 0) return slotPrice;
     if (adminMatch?.retail_price !== undefined && adminMatch.retail_price !== null) {
       return adminMatch.retail_price;
     }
@@ -267,7 +269,10 @@ export default function AdminDashboardPage() {
       name: product.name,
       category: product.category || "Uncategorized",
       retail_price: retailPrice,
-      discount: product.discount || undefined,
+      discount: (() => {
+        const percent = readDiscountPercent(product.discount);
+        return percent > 0 ? { value: percent } : undefined;
+      })(),
       price: `Rs.${retailPrice}`,
       amount: slotQty,
       image: product.image_url,
@@ -294,7 +299,10 @@ export default function AdminDashboardPage() {
       name: adminMatch?.name ?? productName,
       category: adminMatch?.category ?? (p.productCategory?.title || p.category || "Uncategorized"),
       retail_price: retailPrice,
-      discount: adminMatch?.discount ?? (p.discount || undefined),
+      discount: (() => {
+        const percent = readDiscountPercent(adminMatch?.discount ?? p.discount);
+        return percent > 0 ? { value: percent } : undefined;
+      })(),
       price: `Rs.${retailPrice}`,
       amount: slotQty,
       image: adminMatch?.image ?? (p.images?.[0]?.url || p.image_url || ""),
@@ -459,6 +467,10 @@ export default function AdminDashboardPage() {
     setLandingShopModalOpen(true);
   };
 
+  const handleIdleVideosClick = () => {
+    setIdleVideosModalOpen(true);
+  };
+
   const handleSyncClick = async () => {
     try {
       await syncQuantities();
@@ -574,7 +586,7 @@ export default function AdminDashboardPage() {
   const currentSlotData = selectedSlot ? slotsData?.[selectedSlot] : null;
   // Try to find product in products list, or use slot's stored product info
   let currentProduct = currentSlotData?.product_id 
-    ? productsData?.find((p: Product) => p.id.toString() === currentSlotData.product_id?.toString())
+    ? productsData?.find((p: Product) => normalizeProductId(p.id) === normalizeProductId(currentSlotData.product_id))
     : null;
   
   // If product not found in list but slot has product info, create a product object from slot data
@@ -591,7 +603,7 @@ export default function AdminDashboardPage() {
   } else if (currentProduct && currentSlotData) {
     currentProduct = {
       ...currentProduct,
-      retail_price: currentProduct.retail_price ?? currentSlotData.retail_price ?? 0,
+      retail_price: currentSlotData.retail_price ?? currentProduct.retail_price ?? 0,
     };
   }
 
@@ -768,7 +780,7 @@ export default function AdminDashboardPage() {
       // Remove 'products/' prefix if present to avoid duplicate path
       const cleanProductId = data.productId.replace(/^products\//, '');
       // Update product via API (saves to local storage for external products)
-      await fetch(`/api/admin/products/${cleanProductId}`, {
+      const response = await fetch(`/api/admin/products/${cleanProductId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -777,6 +789,10 @@ export default function AdminDashboardPage() {
           retail_price: data.price,
         }),
       });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.success === false) {
+        throw new Error(result?.error || result?.message || "Failed to update product");
+      }
       
       // Refetch products and slots to show updated data
       await refetchProducts();
@@ -818,6 +834,7 @@ export default function AdminDashboardPage() {
         onTravelKitsClick={handleTravelKitsClick}
         onDispenseIssueClick={handleDispenseIssueClick}
         onLandingShopClick={handleLandingShopClick}
+        onIdleVideosClick={handleIdleVideosClick}
         onSyncClick={handleSyncClick}
         onSlotClick={handleSlotClick}
         onProductEditClick={handleProductEditClick}
@@ -921,6 +938,11 @@ export default function AdminDashboardPage() {
       <LandingShopModal
         open={landingShopModalOpen}
         onClose={() => setLandingShopModalOpen(false)}
+      />
+
+      <IdleVideosModal
+        open={idleVideosModalOpen}
+        onClose={() => setIdleVideosModalOpen(false)}
       />
 
       {/* Success/Error Snackbar */}

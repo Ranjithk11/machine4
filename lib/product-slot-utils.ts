@@ -181,6 +181,30 @@ export function isProductInMachine(product: any, slotsMap: SlotsMap): boolean {
   return (getSlotInfoForProduct(product, slotsMap)?.quantity ?? 0) > 0;
 }
 
+/** Placeholder slot prices such as 1 or 20 are not a real MRP when the catalog has one. */
+function isPlaceholderSlotPrice(slotPrice: number, catalogPrice: number): boolean {
+  return slotPrice > 0 && slotPrice < 50 && catalogPrice >= 50;
+}
+
+/** Admin/slot MRP when present (includes local admin override); otherwise catalog. */
+export function resolveProductRetailPrice(product: any, slotsData?: unknown): number {
+  const catalogPrice = Number(product?.retailPrice ?? product?.retail_price ?? 0);
+  const slotPrice = getSlotRetailPriceForProduct(product?._id || product?.id, slotsData);
+  if (
+    typeof slotPrice === "number" &&
+    Number.isFinite(slotPrice) &&
+    slotPrice > 0 &&
+    !isPlaceholderSlotPrice(slotPrice, catalogPrice)
+  ) {
+    return slotPrice;
+  }
+  if (Number.isFinite(catalogPrice) && catalogPrice > 0) return catalogPrice;
+  if (typeof slotPrice === "number" && Number.isFinite(slotPrice) && slotPrice > 0) {
+    return slotPrice;
+  }
+  return 0;
+}
+
 /** Machine slot price (includes override enrichment from slots GET). */
 export function getSlotRetailPriceForProduct(
   productId: unknown,
@@ -245,19 +269,37 @@ export function isDrReddysProduct(product: unknown): boolean {
 
   const record = product as Record<string, unknown>;
   const name = compact(record.name || record.product_name);
-  return name.includes("drreddy");
+  if (name.includes("drreddy")) return true;
+  const category = compact(record.category);
+  return category.includes("drreddy");
 }
 
-function readDiscountValue(raw: unknown): { value: number } | null {
-  if (raw && typeof raw === "object" && "value" in raw && Number((raw as { value: unknown }).value) > 0) {
-    return { value: Number((raw as { value: unknown }).value) };
+/** Percent off from a catalog discount (number, string, or { discountType, value }). */
+export function readDiscountPercent(discount: unknown): number {
+  if (discount == null || discount === "") return 0;
+  if (typeof discount === "number") {
+    return Number.isFinite(discount) && discount > 0 ? discount : 0;
   }
-  if (typeof raw === "number" && raw > 0) return { value: raw };
-  if (typeof raw === "string") {
-    const parsed = parseFloat(raw);
-    if (Number.isFinite(parsed) && parsed > 0) return { value: parsed };
+  if (typeof discount === "string") {
+    const parsed = parseFloat(discount);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   }
-  return null;
+  if (typeof discount === "object") {
+    const record = discount as Record<string, unknown>;
+    const raw =
+      record.value ??
+      record.percentage ??
+      record.percent ??
+      record.discountPercentage ??
+      record.discountValue ??
+      record.discount_value;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+    const type = String(record.discountType ?? record.type ?? "PERCENTAGE").toUpperCase();
+    if (type === "FLAT" || type === "FIXED" || type === "AMOUNT") return 0;
+    return parsed;
+  }
+  return 0;
 }
 
 export function normalizeProductDiscount(
@@ -269,7 +311,8 @@ export function normalizeProductDiscount(
   // A catalog payload includes `discount` on every fetch. Use that value and
   // do not fall back to the discount last saved on the slot.
   if (product && Object.prototype.hasOwnProperty.call(product, "discount")) {
-    return readDiscountValue(product.discount);
+    const catalogPercent = readDiscountPercent(product.discount);
+    return catalogPercent > 0 ? { value: catalogPercent } : null;
   }
 
   const key = normalizeProductId(product?.id ?? product?._id);

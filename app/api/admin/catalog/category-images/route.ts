@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
+import { leafwaterApiBase } from "@/lib/leafwater-api-base";
 
 export const dynamic = "force-dynamic";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL;
+const API_BASE = leafwaterApiBase();
 const DB_TOKEN = process.env.NEXT_PUBLIC_DB_TOKEN;
 
 function productImage(product: any): string | undefined {

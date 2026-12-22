@@ -11,3 +11,4 @@ export { default as MachineSettingsModal } from "./MachineSettingsModal";
 export { default as TravelKitsStaffModal } from "./TravelKitsStaffModal";
 export { default as DispenseIssueModal } from "./DispenseIssueModal";
 export { default as LandingShopModal } from "./LandingShopModal";
+export { default as IdleVideosModal } from "./IdleVideosModal";

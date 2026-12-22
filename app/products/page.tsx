@@ -29,6 +29,7 @@ import {
   getProductQuantityFromSlots,
   getProductSlotNumbersFromSlots,
   getSlotDiscountMap,
+  resolveProductRetailPrice,
   mergeCatalogWithSlotProducts,
   normalizeProductDiscount,
   productMatchesBrandFilter,
@@ -42,6 +43,7 @@ import {
   type CatalogCategory,
 } from "@/lib/catalog-metadata";
 import { fetchCatalogProducts } from "@/lib/catalog-products";
+import { SLOT_DISCOUNTS_SYNCED_EVENT } from "@/components/StartupSync";
 import DirectToScanBridge from "@/components/kiosk/DirectToScanBridge";
 
 /**
@@ -89,17 +91,18 @@ const PageBackground = ({ children }: { children: React.ReactNode }) => {
   );
 };
 
-const mapProductToCardProps = (product: any, slotDiscountMap?: Record<string, number>) => {
+const mapProductToCardProps = (
+  product: any,
+  slotDiscountMap?: Record<string, number>,
+  slotsData?: unknown
+) => {
   const imageUrl =
     product?.images?.[0]?.url ||
     product?.image_url ||
     product?.images?.[0] ||
     "";
 
-  const retailPrice =
-    product?.retailPrice ??
-    product?.retail_price ??
-    0;
+  const retailPrice = resolveProductRetailPrice(product, slotsData);
 
   const productId = product?._id || product?.id;
 
@@ -144,6 +147,7 @@ export default function BrowseProductsPage() {
   /** Distinguishes "API failed" from "filters returned zero products". */
   const [catalogLoadError, setCatalogLoadError] = useState(false);
   const [rawSlotsData, setRawSlotsData] = useState<unknown>({});
+  const [catalogRefresh, setCatalogRefresh] = useState(0);
 
   const [categories, setCategories] = useState<CatalogCategory[]>([{ _id: "all", title: "All" }]);
   const [brands, setBrands] = useState<CatalogBrand[]>([]);
@@ -188,9 +192,21 @@ export default function BrowseProductsPage() {
       }
     };
 
+    const onDiscountsSynced = async () => {
+      const fresh = await fetch("/api/admin/slots", { cache: "no-store" });
+      if (!fresh.ok || cancelled) return;
+      const payload = await fresh.json();
+      if (!cancelled) {
+        setRawSlotsData(payload);
+        setCatalogRefresh((n) => n + 1);
+      }
+    };
+
     void loadMeta();
+    window.addEventListener(SLOT_DISCOUNTS_SYNCED_EVENT, onDiscountsSynced);
     return () => {
       cancelled = true;
+      window.removeEventListener(SLOT_DISCOUNTS_SYNCED_EVENT, onDiscountsSynced);
     };
   }, []);
 
@@ -290,7 +306,7 @@ export default function BrowseProductsPage() {
     };
     // categories/brands are read for stamping labels only; do not refetch when they hydrate.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCategory, selectedBrand]);
+  }, [selectedCategory, selectedBrand, catalogRefresh]);
 
   const selectCategory = useCallback((categoryId: string) => {
     setSelectedCategory(categoryId);
@@ -978,7 +994,7 @@ export default function BrowseProductsPage() {
                       }}
                     >
                       <ProductCard
-                        {...mapProductToCardProps(product, slotDiscountMap)}
+                        {...mapProductToCardProps(product, slotDiscountMap, rawSlotsData)}
                         slotNumbers={isAvailable ? (slotInfo?.slotNumbers ?? null) : null}
                         isAvailable={isAvailable}
                         quantity={productQty}

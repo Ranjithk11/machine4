@@ -22,7 +22,7 @@ const addTokenToRequest = async (headers: any, { getState }: any) => {
 
 const inititBaseQuery = ({ fetchBaseQueryArgs }: BaseQueryProps) => {
   return fetchBaseQuery({
-    baseUrl: process.env.NEXT_PUBLIC_API_URL,
+    baseUrl: String(process.env.NEXT_PUBLIC_API_URL || "").trim().replace(/\/+$/, ""),
     prepareHeaders: (headers, api: any) => {
       return addTokenToRequest(headers, api);
     },

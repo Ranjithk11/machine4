@@ -3,7 +3,7 @@ import {
   buildSlotsMap,
   getSlotDiscountMap,
   getSlotInfoForProduct,
-  getSlotRetailPriceForProduct,
+  resolveProductRetailPrice,
   mergeCatalogWithSlotProducts,
   normalizeProductDiscount,
   normalizeProductId,
@@ -54,10 +54,7 @@ export function mapEvergritWipeProduct(
 
   const slotsMap = buildSlotsMap(slotsData);
   const slotInfo = getSlotInfoForProduct(product, slotsMap);
-  const slotPrice = getSlotRetailPriceForProduct(product?._id || product?.id, slotsData);
-  const retailPrice = Number(
-    slotPrice ?? product?.retailPrice ?? product?.retail_price ?? 0
-  );
+  const retailPrice = resolveProductRetailPrice(product, slotsData);
   const discount = normalizeProductDiscount(product, getSlotDiscountMap(slotsData));
   const discountValue = Number(discount?.value ?? 0);
 
